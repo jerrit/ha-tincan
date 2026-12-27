@@ -69,7 +69,7 @@ Go to **Settings → Devices & services → Add integration → Tin Can** and si
 
 ## Event: `tincan_call`
 
-Fired once for each call that appears in the call history after startup. Calls already in the history when Home Assistant starts are not announced.
+Fired when a new call appears in call history after startup, **and again with `update: true`** if an already-seen call changes `status` (for example, when a ringing call initially marked `missed` is answered and transitions to `completed`, or goes to `voicemail`). Calls already in the history when Home Assistant starts are not announced.
 
 | Field | Description |
 | --- | --- |
@@ -79,13 +79,15 @@ Fired once for each call that appears in the call history after startup. Calls a
 | `direction` | `incoming` or `outgoing`. |
 | `call_type` | Raw value: `incoming`, `outgoing` or `missed`. |
 | `status` | `completed`, `missed` or `voicemail`. |
+| `update` | `false` when the call is first seen; `true` when its `status` changes on a later poll. |
+| `previous_status` | Prior `status` when `update` is `true`, otherwise `null`. |
 | `caller_name` | Other party's name, if known. |
 | `caller_number` | Other party's number. |
 | `display_caller` | Name, otherwise number, otherwise "Unknown". |
 | `duration` | Seconds. |
 | `start_time` | ISO-8601 UTC. |
 | `other_party_is_tincan` | Whether the other party is a Tin Can. |
-| `missed` | True for missed or voicemail incoming calls. |
+| `missed` | True while `status` is `missed` or `voicemail` on an incoming call. Because Tin Can may mark a ringing call `missed` until someone picks up, check `update` or wait before treating an initial event as a confirmed missed call. |
 
 ## Services
 
@@ -96,9 +98,9 @@ Fired once for each call that appears in the call history after startup. Calls a
 | `tincan.deny_contact` | `contact_id` (required), `config_entry_id` (optional) |
 | `tincan.refresh` | `config_entry_id` (optional) |
 
-## Automation: announce calls
+## Automation: announce incoming calls & updates
 
-Replace the media player and TTS entity with your own.
+Because Tin Can initially writes a ringing call with `status: missed` until someone answers, treat a brand-new incoming event (`update == false`) as an incoming call rather than announcing it as missed immediately:
 
 ```yaml
 alias: Tin Can - announce calls
@@ -117,21 +119,18 @@ actions:
       media_player_entity_id: media_player.living_room
       message: >-
         {% set d = trigger.event.data %}
-        {% if d.status == 'missed' %}
-          Missed call on the Tin Can from {{ d.display_caller }}.
+        {% if not d.update and d.status == 'missed' and (d.duration or 0) == 0 %}
+          Incoming call on the Tin Can from {{ d.display_caller }}.
         {% elif d.status == 'voicemail' %}
           {{ d.display_caller }} left a voicemail on the Tin Can.
-        {% else %}
+        {% elif d.status == 'completed' %}
           The Tin Can call with {{ d.display_caller }} has ended.
+        {% else %}
+          Tin Can call update from {{ d.display_caller }}.
         {% endif %}
 ```
 
-Announce only missed calls by adding this condition:
-
-```yaml
-  - condition: template
-    value_template: "{{ trigger.event.data.missed }}"
-```
+If you only want to announce **confirmed missed calls**, trigger on `tincan_call` (`not trigger.event.data.update` and `trigger.event.data.missed`), add a short delay (for example, 45 seconds), and verify `states('sensor.tin_can_last_call_status') == 'missed'` before speaking so answered calls are not announced as missed.
 
 ## Notes
 
@@ -141,6 +140,8 @@ Announce only missed calls by adding this condition:
 
 ## Automation: flash lights on incoming call
 
+Filter out `update` events so the lights flash once when the call arrives rather than a second time when the call finishes:
+
 ```yaml
 alias: Tin Can - flash lights on incoming call
 mode: single
@@ -149,7 +150,9 @@ triggers:
     event_type: tincan_call
 conditions:
   - condition: template
-    value_template: "{{ trigger.event.data.direction == 'incoming' }}"
+    value_template: >-
+      {{ trigger.event.data.direction == 'incoming'
+         and not trigger.event.data.update }}
 actions:
   - action: light.turn_on
     target:
