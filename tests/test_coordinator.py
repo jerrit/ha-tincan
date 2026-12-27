@@ -221,3 +221,81 @@ def test_tomorrow_midnight():
     result = tomorrow_midnight("America/Chicago")
     assert result.hour == 0 and result.minute == 0
     assert result > dt_util.now()
+
+
+async def test_call_status_change_fires_update_event(hass):
+    """A ringing call initially marked missed should fire an update when answered."""
+    entry = _entry()
+    entry.add_to_hass(hass)
+    client = FakeClient(
+        [
+            [rec("seed", "2026-12-27T15:00:00.000Z")],
+            [
+                rec(
+                    "ring1",
+                    "2026-12-27T16:15:00.000Z",
+                    status="missed",
+                    call_type="missed",
+                    from_name="Dad",
+                    duration=0,
+                ),
+                rec("seed", "2026-12-27T15:00:00.000Z"),
+            ],
+            [
+                rec(
+                    "ring1",
+                    "2026-12-27T16:15:00.000Z",
+                    status="missed",
+                    call_type="missed",
+                    from_name="Dad",
+                    duration=0,
+                ),
+                rec("seed", "2026-12-27T15:00:00.000Z"),
+            ],
+            [
+                rec(
+                    "ring1",
+                    "2026-12-27T16:15:00.000Z",
+                    status="completed",
+                    call_type="incoming",
+                    from_name="Dad",
+                    duration=42,
+                ),
+                rec("seed", "2026-12-27T15:00:00.000Z"),
+            ],
+            [
+                rec(
+                    "ring1",
+                    "2026-12-27T16:15:00.000Z",
+                    status="completed",
+                    call_type="incoming",
+                    from_name="Dad",
+                    duration=42,
+                ),
+                rec("seed", "2026-12-27T15:00:00.000Z"),
+            ],
+        ]
+    )
+    coord = TinCanCdrCoordinator(hass, entry, client, timedelta(seconds=5))
+    events = []
+    hass.bus.async_listen(EVENT_TINCAN_CALL, lambda e: events.append(dict(e.data)))
+
+    await coord.async_refresh()  # seed
+    await coord.async_refresh()  # initial ring (status=missed)
+    await coord.async_refresh()  # unchanged -> no new event
+    await coord.async_refresh()  # answered -> status=completed (update=True)
+    await coord.async_refresh()  # unchanged -> no new event
+    await hass.async_block_till_done()
+
+    assert len(events) == 2
+    assert events[0]["call_id"] == "ring1"
+    assert events[0]["status"] == "missed"
+    assert events[0]["update"] is False
+    assert events[0]["previous_status"] is None
+
+    assert events[1]["call_id"] == "ring1"
+    assert events[1]["status"] == "completed"
+    assert events[1]["previous_status"] == "missed"
+    assert events[1]["update"] is True
+    assert events[1]["missed"] is False
+    assert events[1]["duration"] == 42

@@ -120,7 +120,7 @@ class TinCanCallData:
 
 
 class TinCanCdrCoordinator(DataUpdateCoordinator[TinCanCallData]):
-    """Poll call history and fire ``tincan_call`` for newly finished calls."""
+    """Poll call history and fire ``tincan_call`` for new calls and status changes."""
 
     config_entry: ConfigEntry
 
@@ -141,7 +141,9 @@ class TinCanCdrCoordinator(DataUpdateCoordinator[TinCanCallData]):
         )
         self.client = client
         self.subscription_id: str = entry.data[CONF_SUBSCRIPTION_ID]
-        self._seen: set[str] = set()
+        # Map call_id -> last seen status so status transitions (e.g. missed -> completed)
+        # emit an update event instead of being silently ignored.
+        self._seen: dict[str, str | None] = {}
         self._seeded = False
 
     async def _async_update_data(self) -> TinCanCallData:
@@ -161,22 +163,41 @@ class TinCanCdrCoordinator(DataUpdateCoordinator[TinCanCallData]):
 
         if not self._seeded:
             # First successful refresh: remember existing calls without announcing.
-            self._seen.update(c["call_id"] for c in calls)
+            for call in calls:
+                self._seen[call["call_id"]] = call["status"]
             self._seeded = True
         else:
-            new_calls = [c for c in calls if c["call_id"] not in self._seen]
+            device_id = self._device_registry_id()
             # Fire oldest first so automations see calls in chronological order.
-            for call in sorted(new_calls, key=_sort_key):
-                self._seen.add(call["call_id"])
-                self.hass.bus.async_fire(
-                    EVENT_TINCAN_CALL,
-                    {**call, "device_id": self._device_registry_id()},
-                )
-            self._seen.update(c["call_id"] for c in calls)
+            for call in sorted(calls, key=_sort_key):
+                cid = call["call_id"]
+                status = call["status"]
+                if cid not in self._seen:
+                    self._seen[cid] = status
+                    self.hass.bus.async_fire(
+                        EVENT_TINCAN_CALL,
+                        {
+                            **call,
+                            "device_id": device_id,
+                            "update": False,
+                            "previous_status": None,
+                        },
+                    )
+                elif self._seen[cid] != status:
+                    prev_status = self._seen[cid]
+                    self._seen[cid] = status
+                    self.hass.bus.async_fire(
+                        EVENT_TINCAN_CALL,
+                        {
+                            **call,
+                            "device_id": device_id,
+                            "update": True,
+                            "previous_status": prev_status,
+                        },
+                    )
 
         if len(self._seen) > _MAX_SEEN:
-            keep = {c["call_id"] for c in calls}
-            self._seen = keep
+            self._seen = {c["call_id"]: c["status"] for c in calls}
 
         total = data.get("total")
         return TinCanCallData(
