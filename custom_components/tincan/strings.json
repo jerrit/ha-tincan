@@ -1,0 +1,163 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Tin Can",
+        "description": "Sign in with the Tin Can account used in the Tin Can app.",
+        "data": {
+          "email": "Email",
+          "password": "Password"
+        }
+      },
+      "subscription": {
+        "title": "Choose a Tin Can line",
+        "description": "This account has more than one Tin Can line. Choose the one to add.",
+        "data": {
+          "subscription_id": "Tin Can line"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate Tin Can",
+        "description": "The saved Tin Can session for {email} has expired. Enter the password again.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid email or password.",
+      "cannot_connect": "Could not connect to the Tin Can cloud.",
+      "no_subscriptions": "This account has no Tin Can line.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This Tin Can line is already configured.",
+      "reauth_successful": "Reauthentication successful."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Tin Can options",
+        "data": {
+          "cdr_scan_interval": "Call history poll interval (seconds)",
+          "status_scan_interval": "Status poll interval (seconds)"
+        },
+        "data_description": {
+          "cdr_scan_interval": "How often to check for new calls (default 15, minimum 5).",
+          "status_scan_interval": "How often to refresh device status, quiet mode, availability and contacts (default 120, minimum 30)."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_caller": { "name": "Last caller" },
+      "last_call_status": { "name": "Last call status" },
+      "last_call_time": { "name": "Last call time" },
+      "missed_calls_today": { "name": "Missed calls today" },
+      "pending_contact_requests": { "name": "Pending contact requests" },
+      "quiet_mode_until": { "name": "Quiet mode until" },
+      "availability": {
+        "name": "Availability",
+        "state": {
+          "available": "Available",
+          "unavailable": "Unavailable"
+        }
+      },
+      "sip_status": { "name": "SIP status" },
+      "wifi_signal": { "name": "Wi-Fi signal" },
+      "firmware_version": { "name": "Firmware version" }
+    },
+    "binary_sensor": {
+      "device_online": { "name": "Device online" },
+      "quiet_mode_active": { "name": "Quiet mode active" },
+      "call_hours_active": { "name": "Call hours active" }
+    },
+    "switch": {
+      "quiet_mode": { "name": "Quiet mode" }
+    },
+    "button": {
+      "quiet_mode_30_min": { "name": "Quiet mode 30 min" },
+      "quiet_mode_1_hour": { "name": "Quiet mode 1 hour" },
+      "quiet_mode_until_tomorrow": { "name": "Quiet mode until tomorrow" },
+      "refresh_now": { "name": "Refresh now" }
+    }
+  },
+  "services": {
+    "set_quiet_mode": {
+      "name": "Set quiet mode",
+      "description": "Turn Tin Can quiet mode (do not disturb) on or off, optionally for a duration or until a time.",
+      "fields": {
+        "enabled": {
+          "name": "Enabled",
+          "description": "Turn quiet mode on or off."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long quiet mode stays on. Ignored when turning it off."
+        },
+        "until": {
+          "name": "Until",
+          "description": "When quiet mode should end. Takes precedence over duration."
+        },
+        "config_entry_id": {
+          "name": "Tin Can line",
+          "description": "Which configured Tin Can line to change. Defaults to all."
+        }
+      }
+    },
+    "approve_contact": {
+      "name": "Approve contact",
+      "description": "Approve a pending Tin Can contact request.",
+      "fields": {
+        "contact_id": {
+          "name": "Contact ID",
+          "description": "The contact id, shown on the Pending contact requests sensor."
+        },
+        "config_entry_id": {
+          "name": "Tin Can line",
+          "description": "Which configured Tin Can line to change. Defaults to all."
+        }
+      }
+    },
+    "deny_contact": {
+      "name": "Deny contact",
+      "description": "Deny a pending Tin Can contact request.",
+      "fields": {
+        "contact_id": {
+          "name": "Contact ID",
+          "description": "The contact id, shown on the Pending contact requests sensor."
+        },
+        "config_entry_id": {
+          "name": "Tin Can line",
+          "description": "Which configured Tin Can line to change. Defaults to all."
+        }
+      }
+    },
+    "refresh": {
+      "name": "Refresh",
+      "description": "Refresh Tin Can call history and status now.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Tin Can line",
+          "description": "Which configured Tin Can line to refresh. Defaults to all."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "quiet_mode_failed": {
+      "message": "Could not change Tin Can quiet mode: {error}"
+    },
+    "contact_action_failed": {
+      "message": "Could not update the Tin Can contact request: {error}"
+    },
+    "entry_not_found": {
+      "message": "No loaded Tin Can entry with id {entry_id}."
+    },
+    "no_entries": {
+      "message": "No Tin Can line is loaded."
+    }
+  }
+}

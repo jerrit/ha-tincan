@@ -1,0 +1,57 @@
+set_quiet_mode:
+  fields:
+    enabled:
+      required: true
+      example: true
+      selector:
+        boolean:
+    duration:
+      required: false
+      example: "00:30:00"
+      selector:
+        duration:
+          enable_day: false
+    until:
+      required: false
+      example: "2026-12-28T07:00:00"
+      selector:
+        datetime:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: tincan
+
+approve_contact:
+  fields:
+    contact_id:
+      required: true
+      example: "1234"
+      selector:
+        text:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: tincan
+
+deny_contact:
+  fields:
+    contact_id:
+      required: true
+      example: "1234"
+      selector:
+        text:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: tincan
+
+refresh:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: tincan

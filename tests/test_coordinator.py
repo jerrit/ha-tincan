@@ -1,0 +1,223 @@
+"""Tests for call diffing, event firing and entity parsing."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.tincan.const import (
+    CONF_DEVICE_ID,
+    CONF_REFRESH_TOKEN,
+    CONF_SUBSCRIPTION_ID,
+    CONF_TOKEN,
+    DOMAIN,
+    EVENT_TINCAN_CALL,
+)
+from custom_components.tincan.coordinator import (
+    TinCanCdrCoordinator,
+    TinCanStatusData,
+    call_direction,
+    normalize_call,
+)
+from custom_components.tincan.entity import (
+    availability_state,
+    device_online,
+    is_pending_contact,
+    pending_contacts,
+    quiet_mode_enabled,
+    quiet_mode_until,
+    wifi_rssi,
+)
+from custom_components.tincan.quiet import tomorrow_midnight
+
+
+def rec(call_id, start, status="completed", call_type="incoming", **kw):
+    base = {
+        "call_id": call_id,
+        "start_time": start,
+        "status": status,
+        "call_type": call_type,
+        "duration": 10,
+        "from_name": "Grandma",
+        "from_number": "+15555550101",
+        "to_name": None,
+        "to_number": "+15555550199",
+        "other_party_is_tincan": False,
+    }
+    base.update(kw)
+    return base
+
+
+class FakeClient:
+    def __init__(self, pages):
+        self.pages = list(pages)
+
+    async def get_cdrs(self, sub_id, page=1, limit=20):
+        records = self.pages.pop(0) if self.pages else []
+        return {"records": records, "total": len(records)}
+
+
+def _entry():
+    return MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_SUBSCRIPTION_ID: "sub-1",
+            CONF_DEVICE_ID: "dev",
+            CONF_TOKEN: "t",
+            CONF_REFRESH_TOKEN: "r",
+        },
+        unique_id="sub-1",
+    )
+
+
+async def test_first_refresh_seeds_without_events(hass):
+    entry = _entry()
+    entry.add_to_hass(hass)
+    client = FakeClient([[rec("a", "2026-12-27T15:00:00.000Z")]])
+    coord = TinCanCdrCoordinator(hass, entry, client, timedelta(seconds=15))
+    events = []
+    hass.bus.async_listen(EVENT_TINCAN_CALL, lambda e: events.append(e.data))
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert events == []
+    assert coord.data.last_call["call_id"] == "a"
+    assert coord.data.last_call["display_caller"] == "Grandma"
+
+
+async def test_new_calls_fire_events_oldest_first(hass):
+    entry = _entry()
+    entry.add_to_hass(hass)
+    client = FakeClient(
+        [
+            [rec("a", "2026-12-27T15:00:00.000Z")],
+            [
+                rec(
+                    "c",
+                    "2026-12-27T16:10:00.000Z",
+                    status="missed",
+                    call_type="missed",
+                    from_name="Dad",
+                ),
+                rec(
+                    "b",
+                    "2026-12-27T16:00:00.000Z",
+                    call_type="outgoing",
+                    to_name="Nina",
+                    from_name=None,
+                ),
+                rec("a", "2026-12-27T15:00:00.000Z"),
+            ],
+            [
+                rec(
+                    "c",
+                    "2026-12-27T16:10:00.000Z",
+                    status="missed",
+                    call_type="missed",
+                    from_name="Dad",
+                ),
+                rec("b", "2026-12-27T16:00:00.000Z"),
+                rec("a", "2026-12-27T15:00:00.000Z"),
+            ],
+        ]
+    )
+    coord = TinCanCdrCoordinator(hass, entry, client, timedelta(seconds=15))
+    events = []
+    hass.bus.async_listen(EVENT_TINCAN_CALL, lambda e: events.append(dict(e.data)))
+    await coord.async_refresh()  # seed
+    await coord.async_refresh()  # b and c are new
+    await hass.async_block_till_done()
+    assert [e["call_id"] for e in events] == ["b", "c"]
+    assert events[0]["direction"] == "outgoing"
+    assert events[0]["display_caller"] == "Nina"
+    assert events[1]["direction"] == "incoming"
+    assert events[1]["display_caller"] == "Dad"
+    assert events[1]["missed"] is True
+    assert events[1]["subscription_id"] == "sub-1"
+    assert "device_id" in events[1]
+
+    await coord.async_refresh()  # nothing new
+    await hass.async_block_till_done()
+    assert len(events) == 2
+
+
+def test_normalize_call_fields():
+    call = normalize_call(
+        rec("x", "2026-12-27T16:13:00.353Z", status="voicemail", call_type="missed"),
+        "sub-1",
+    )
+    assert call["direction"] == "incoming"
+    assert call["missed"] is True
+    assert call["caller_name"] == "Grandma"
+    assert call["display_caller"] == "Grandma"
+    assert call["start_time"].startswith("2026-12-27T16:13:00")
+
+    unknown = normalize_call(
+        rec("y", "2026-12-27T16:13:00Z", from_name="", from_number=None), "sub-1"
+    )
+    assert unknown["display_caller"] == "Unknown"
+
+    number_only = normalize_call(
+        rec("z", "2026-12-27T16:13:00Z", from_name=None), "sub-1"
+    )
+    assert number_only["display_caller"] == "+15555550101"
+    assert call_direction({"call_type": "outgoing"}) == "outgoing"
+
+
+def test_status_parsing():
+    assert quiet_mode_enabled({"dnd_enabled": False}) is False
+    assert quiet_mode_enabled({}) is None
+    assert (
+        quiet_mode_until({"dnd_enabled": False, "dnd_until": "2026-12-28T06:00:00Z"})
+        is None
+    )
+    until = quiet_mode_until(
+        {"dnd_enabled": True, "dnd_until": "2026-12-28T06:00:00.000Z"}
+    )
+    assert until is not None and until.hour == 6
+
+    status = TinCanStatusData(
+        devices=[
+            {
+                "device_type": "TINCAN",
+                "device_status": "online",
+                "telemetry": {
+                    "online": True,
+                    "wifi_rssi": -40,
+                    "firmware_version": "1.7.7",
+                },
+            }
+        ]
+    )
+    assert device_online(status) is True
+    assert wifi_rssi(status) == -40
+    assert availability_state({"availability": True}) == "available"
+    assert availability_state({"availability": False}) == "unavailable"
+    assert availability_state({}) is None
+
+
+def test_pending_contacts():
+    contacts = [
+        {
+            "id": 1,
+            "name": "A",
+            "status": "approved",
+            "contact_numbers": [{"request_status": "approved"}],
+        },
+        {"id": 2, "name": "B", "status": "pending", "contact_numbers": []},
+        {
+            "id": 3,
+            "name": "C",
+            "status": "approved",
+            "contact_numbers": [{"request_status": "pending"}],
+        },
+    ]
+    assert [c["id"] for c in pending_contacts(contacts)] == [2, 3]
+    assert not is_pending_contact(contacts[0])
+
+
+def test_tomorrow_midnight():
+    result = tomorrow_midnight("America/Chicago")
+    assert result.hour == 0 and result.minute == 0
+    assert result > dt_util.now()
