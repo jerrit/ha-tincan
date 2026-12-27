@@ -51,6 +51,12 @@ Go to **Settings → Devices & services → Add integration → Tin Can** and si
 | sensor | Last caller | Name of the other party on the most recent call, or their number, or "Unknown". Attributes include number, direction, status, duration and start time. |
 | sensor | Last call status | `completed`, `missed` or `voicemail`. |
 | sensor | Last call time | Start time of the most recent call. |
+| sensor | Last incoming caller | Name/number of the most recent incoming caller, with full call attributes. |
+| sensor | Last incoming call status | Status of the most recent incoming call. |
+| sensor | Last incoming call time | Start time of the most recent incoming call. |
+| sensor | Last outgoing call | Name/number of the most recent outgoing call, with full call attributes. |
+| sensor | Last outgoing call status | Status of the most recent outgoing call. |
+| sensor | Last outgoing call time | Start time of the most recent outgoing call. |
 | sensor | Missed calls today | Missed or voicemail incoming calls since local midnight, counted from the latest page of call history. |
 | sensor | Pending contact requests | Number of contacts waiting for approval. The `pending` attribute lists their `contact_id` and name. |
 | sensor | Quiet mode until | When quiet mode ends, if the cloud reports it. |
@@ -67,7 +73,9 @@ Go to **Settings → Devices & services → Add integration → Tin Can** and si
 | button | Quiet mode until tomorrow | Quiet mode until midnight in the account time zone, matching the app. |
 | button | Refresh now | Refreshes call history and status immediately. |
 
-## Event: `tincan_call`
+## Events: `tincan_call`, `tincan_incoming_call`, and `tincan_outgoing_call`
+
+Every new call (or status change) fires both `tincan_call` (all calls) and a direction-specific event (`tincan_incoming_call` or `tincan_outgoing_call`) with the same payload.
 
 Fired when a new call appears in call history after startup, **and again with `update: true`** if an already-seen call changes `status` (for example, when a ringing call initially marked `missed` is answered and transitions to `completed`, or goes to `voicemail`). Calls already in the history when Home Assistant starts are not announced.
 
@@ -137,6 +145,24 @@ If you only want to announce **confirmed missed calls**, trigger on `tincan_call
 - Device telemetry (online, Wi-Fi, SIP, firmware) is reported by the cloud with a delay, sometimes tens of minutes, so it is not real time.
 - Quiet mode writes use the same request the app sends: `PATCH /subscription/{id}` with `dnd_enabled` and `dnd_until`. Turning quiet mode on without an end time sends `dnd_until: null`; the app itself always sends an end time, so check the result the first time you use the switch.
 - Contact approval uses `POST /subscription/{id}/contact/{contact_id}/approve` (and `/deny`) with an empty JSON body, as the app does.
+
+## Automation: alert on outbound call
+
+```yaml
+alias: Tin Can - alert on outbound call
+mode: queued
+triggers:
+  - trigger: event
+    event_type: tincan_outgoing_call
+conditions:
+  - condition: template
+    value_template: "{{ not trigger.event.data.update }}"
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      title: Tin Can Outbound Call
+      message: "Tin Can is calling {{ trigger.event.data.display_caller }}."
+```
 
 ## Automation: flash lights on incoming call
 

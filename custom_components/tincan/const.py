@@ -42,6 +42,8 @@ DEFAULT_STATUS_INTERVAL: Final = timedelta(seconds=DEFAULT_STATUS_SCAN_INTERVAL)
 CDR_PAGE_LIMIT: Final = 25
 
 EVENT_TINCAN_CALL: Final = "tincan_call"
+EVENT_TINCAN_INCOMING_CALL: Final = "tincan_incoming_call"
+EVENT_TINCAN_OUTGOING_CALL: Final = "tincan_outgoing_call"
 
 SERVICE_SET_QUIET_MODE: Final = "set_quiet_mode"
 SERVICE_APPROVE_CONTACT: Final = "approve_contact"

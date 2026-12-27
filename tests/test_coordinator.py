@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from homeassistant.core import callback
+
 from datetime import timedelta
 
 from homeassistant.util import dt as dt_util
@@ -14,6 +16,8 @@ from custom_components.tincan.const import (
     CONF_TOKEN,
     DOMAIN,
     EVENT_TINCAN_CALL,
+    EVENT_TINCAN_INCOMING_CALL,
+    EVENT_TINCAN_OUTGOING_CALL,
 )
 from custom_components.tincan.coordinator import (
     TinCanCdrCoordinator,
@@ -124,7 +128,7 @@ async def test_new_calls_fire_events_oldest_first(hass):
     )
     coord = TinCanCdrCoordinator(hass, entry, client, timedelta(seconds=15))
     events = []
-    hass.bus.async_listen(EVENT_TINCAN_CALL, lambda e: events.append(dict(e.data)))
+    hass.bus.async_listen(EVENT_TINCAN_CALL, callback(lambda e: events.append(dict(e.data))))
     await coord.async_refresh()  # seed
     await coord.async_refresh()  # b and c are new
     await hass.async_block_till_done()
@@ -278,12 +282,14 @@ async def test_call_status_change_fires_update_event(hass):
     )
     coord = TinCanCdrCoordinator(hass, entry, client, timedelta(seconds=5))
     events = []
-    hass.bus.async_listen(EVENT_TINCAN_CALL, lambda e: events.append(dict(e.data)))
+    hass.bus.async_listen(EVENT_TINCAN_CALL, callback(lambda e: events.append(dict(e.data))))
 
     await coord.async_refresh()  # seed
     await coord.async_refresh()  # initial ring (status=missed)
+    await hass.async_block_till_done()
     await coord.async_refresh()  # unchanged -> no new event
     await coord.async_refresh()  # answered -> status=completed (update=True)
+    await hass.async_block_till_done()
     await coord.async_refresh()  # unchanged -> no new event
     await hass.async_block_till_done()
 
@@ -299,3 +305,51 @@ async def test_call_status_change_fires_update_event(hass):
     assert events[1]["update"] is True
     assert events[1]["missed"] is False
     assert events[1]["duration"] == 42
+
+
+async def test_separate_incoming_and_outgoing_events_and_properties(hass):
+    """Incoming and outgoing calls fire their own events and populate separate properties."""
+    entry = _entry()
+    entry.add_to_hass(hass)
+    client = FakeClient(
+        [
+            [rec("seed", "2026-12-27T15:00:00.000Z")],
+            [
+                rec(
+                    "in1",
+                    "2026-12-27T16:20:00.000Z",
+                    status="missed",
+                    call_type="missed",
+                    from_name="Grandma",
+                ),
+                rec(
+                    "out1",
+                    "2026-12-27T16:15:00.000Z",
+                    status="completed",
+                    call_type="outgoing",
+                    from_name=None,
+                    to_name="Nina",
+                ),
+                rec("seed", "2026-12-27T15:00:00.000Z"),
+            ],
+        ]
+    )
+    coord = TinCanCdrCoordinator(hass, entry, client, timedelta(seconds=15))
+    inc_events, out_events = [], []
+    hass.bus.async_listen(
+        EVENT_TINCAN_INCOMING_CALL, callback(lambda e: inc_events.append(dict(e.data)))
+    )
+    hass.bus.async_listen(
+        EVENT_TINCAN_OUTGOING_CALL, callback(lambda e: out_events.append(dict(e.data)))
+    )
+
+    await coord.async_refresh()
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+
+    assert [e["call_id"] for e in inc_events] == ["in1"]
+    assert inc_events[0]["display_caller"] == "Grandma"
+    assert [e["call_id"] for e in out_events] == ["out1"]
+    assert out_events[0]["display_caller"] == "Nina"
+    assert coord.data.last_incoming_call["call_id"] == "in1"
+    assert coord.data.last_outgoing_call["call_id"] == "out1"

@@ -108,7 +108,7 @@ async def test_setup_entities_events_and_services(hass):
         assert entry.state is ConfigEntryState.LOADED
 
         ids = sorted(hass.states.async_entity_ids())
-        assert len(ids) == 18, ids
+        assert len(ids) == 24, ids
 
         def state_of(suffix):
             match = [s for s in hass.states.async_all() if s.entity_id.endswith(suffix)]

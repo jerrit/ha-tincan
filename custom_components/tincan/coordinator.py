@@ -28,6 +28,8 @@ from .const import (
     DIRECTION_OUTGOING,
     DOMAIN,
     EVENT_TINCAN_CALL,
+    EVENT_TINCAN_INCOMING_CALL,
+    EVENT_TINCAN_OUTGOING_CALL,
     STATUS_MISSED,
     STATUS_VOICEMAIL,
 )
@@ -118,6 +120,22 @@ class TinCanCallData:
         """Return the most recent call, if any."""
         return self.calls[0] if self.calls else None
 
+    @property
+    def last_incoming_call(self) -> dict[str, Any] | None:
+        """Return the most recent incoming call, if any."""
+        for call in self.calls:
+            if call.get("direction") == DIRECTION_INCOMING:
+                return call
+        return None
+
+    @property
+    def last_outgoing_call(self) -> dict[str, Any] | None:
+        """Return the most recent outgoing call, if any."""
+        for call in self.calls:
+            if call.get("direction") == DIRECTION_OUTGOING:
+                return call
+        return None
+
 
 class TinCanCdrCoordinator(DataUpdateCoordinator[TinCanCallData]):
     """Poll call history and fire ``tincan_call`` for new calls and status changes."""
@@ -172,29 +190,32 @@ class TinCanCdrCoordinator(DataUpdateCoordinator[TinCanCallData]):
             for call in sorted(calls, key=_sort_key):
                 cid = call["call_id"]
                 status = call["status"]
+                payload: dict[str, Any] | None = None
                 if cid not in self._seen:
                     self._seen[cid] = status
-                    self.hass.bus.async_fire(
-                        EVENT_TINCAN_CALL,
-                        {
-                            **call,
-                            "device_id": device_id,
-                            "update": False,
-                            "previous_status": None,
-                        },
-                    )
+                    payload = {
+                        **call,
+                        "device_id": device_id,
+                        "update": False,
+                        "previous_status": None,
+                    }
                 elif self._seen[cid] != status:
                     prev_status = self._seen[cid]
                     self._seen[cid] = status
-                    self.hass.bus.async_fire(
-                        EVENT_TINCAN_CALL,
-                        {
-                            **call,
-                            "device_id": device_id,
-                            "update": True,
-                            "previous_status": prev_status,
-                        },
+                    payload = {
+                        **call,
+                        "device_id": device_id,
+                        "update": True,
+                        "previous_status": prev_status,
+                    }
+                if payload is not None:
+                    self.hass.bus.async_fire(EVENT_TINCAN_CALL, payload)
+                    dir_event = (
+                        EVENT_TINCAN_OUTGOING_CALL
+                        if call.get("direction") == DIRECTION_OUTGOING
+                        else EVENT_TINCAN_INCOMING_CALL
                     )
+                    self.hass.bus.async_fire(dir_event, payload)
 
         if len(self._seen) > _MAX_SEEN:
             self._seen = {c["call_id"]: c["status"] for c in calls}

@@ -141,37 +141,61 @@ class TinCanStatusSensor(TinCanStatusEntity, SensorEntity):
         return self.entity_description.attrs_fn(self)
 
 
-class TinCanLastCallerSensor(TinCanCallEntity, SensorEntity):
-    """Most recent caller / other party."""
+def _call_attrs(call: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not call:
+        return None
+    return {
+        k: call.get(k)
+        for k in (
+            "call_id",
+            "caller_name",
+            "caller_number",
+            "direction",
+            "call_type",
+            "status",
+            "duration",
+            "start_time",
+            "other_party_is_tincan",
+        )
+    }
 
-    _attr_icon = "mdi:phone-incoming"
+
+class TinCanLastCallerSensor(TinCanCallEntity, SensorEntity):
+    """Most recent caller / other party (all directions)."""
+
+    _attr_icon = "mdi:phone-log"
+
+    def _target_call(self) -> dict[str, Any] | None:
+        return self.calls.last_call
 
     @property
     def native_value(self) -> str | None:
-        """Return display caller of the last call."""
-        last = self.calls.last_call
+        """Return display caller of the call."""
+        last = self._target_call()
         return last["display_caller"] if last else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return details of the last call."""
-        last = self.calls.last_call
-        if not last:
-            return None
-        return {
-            k: last.get(k)
-            for k in (
-                "call_id",
-                "caller_name",
-                "caller_number",
-                "direction",
-                "call_type",
-                "status",
-                "duration",
-                "start_time",
-                "other_party_is_tincan",
-            )
-        }
+        """Return details of the call."""
+        return _call_attrs(self._target_call())
+
+
+class TinCanLastIncomingCallerSensor(TinCanLastCallerSensor):
+    """Most recent incoming caller."""
+
+    _attr_icon = "mdi:phone-incoming"
+
+    def _target_call(self) -> dict[str, Any] | None:
+        return self.calls.last_incoming_call
+
+
+class TinCanLastOutgoingCallerSensor(TinCanLastCallerSensor):
+    """Most recent outgoing call target."""
+
+    _attr_icon = "mdi:phone-outgoing"
+
+    def _target_call(self) -> dict[str, Any] | None:
+        return self.calls.last_outgoing_call
 
 
 class TinCanLastCallStatusSensor(TinCanCallEntity, SensorEntity):
@@ -179,19 +203,40 @@ class TinCanLastCallStatusSensor(TinCanCallEntity, SensorEntity):
 
     _attr_icon = "mdi:phone-log"
 
+    def _target_call(self) -> dict[str, Any] | None:
+        return self.calls.last_call
+
     @property
     def native_value(self) -> str | None:
-        """Return last call status."""
-        last = self.calls.last_call
+        """Return call status."""
+        last = self._target_call()
         return last.get("status") if last else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return direction of the last call."""
-        last = self.calls.last_call
+        """Return direction of the call."""
+        last = self._target_call()
         if not last:
             return None
         return {"direction": last.get("direction"), "call_type": last.get("call_type")}
+
+
+class TinCanLastIncomingCallStatusSensor(TinCanLastCallStatusSensor):
+    """Status of the most recent incoming call."""
+
+    _attr_icon = "mdi:phone-incoming"
+
+    def _target_call(self) -> dict[str, Any] | None:
+        return self.calls.last_incoming_call
+
+
+class TinCanLastOutgoingCallStatusSensor(TinCanLastCallStatusSensor):
+    """Status of the most recent outgoing call."""
+
+    _attr_icon = "mdi:phone-outgoing"
+
+    def _target_call(self) -> dict[str, Any] | None:
+        return self.calls.last_outgoing_call
 
 
 class TinCanLastCallTimeSensor(TinCanCallEntity, SensorEntity):
@@ -200,11 +245,28 @@ class TinCanLastCallTimeSensor(TinCanCallEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_icon = "mdi:clock-outline"
 
+    def _target_call(self) -> dict[str, Any] | None:
+        return self.calls.last_call
+
     @property
     def native_value(self) -> datetime | None:
-        """Return last call start time."""
-        last = self.calls.last_call
+        """Return call start time."""
+        last = self._target_call()
         return parse_api_datetime(last.get("start_time")) if last else None
+
+
+class TinCanLastIncomingCallTimeSensor(TinCanLastCallTimeSensor):
+    """Start time of the most recent incoming call."""
+
+    def _target_call(self) -> dict[str, Any] | None:
+        return self.calls.last_incoming_call
+
+
+class TinCanLastOutgoingCallTimeSensor(TinCanLastCallTimeSensor):
+    """Start time of the most recent outgoing call."""
+
+    def _target_call(self) -> dict[str, Any] | None:
+        return self.calls.last_outgoing_call
 
 
 class TinCanMissedCallsTodaySensor(TinCanCallEntity, SensorEntity):
@@ -243,6 +305,12 @@ async def async_setup_entry(
         TinCanLastCallerSensor(calls, status, "last_caller"),
         TinCanLastCallStatusSensor(calls, status, "last_call_status"),
         TinCanLastCallTimeSensor(calls, status, "last_call_time"),
+        TinCanLastIncomingCallerSensor(calls, status, "last_incoming_caller"),
+        TinCanLastIncomingCallStatusSensor(calls, status, "last_incoming_call_status"),
+        TinCanLastIncomingCallTimeSensor(calls, status, "last_incoming_call_time"),
+        TinCanLastOutgoingCallerSensor(calls, status, "last_outgoing_caller"),
+        TinCanLastOutgoingCallStatusSensor(calls, status, "last_outgoing_call_status"),
+        TinCanLastOutgoingCallTimeSensor(calls, status, "last_outgoing_call_time"),
         TinCanMissedCallsTodaySensor(calls, status, "missed_calls_today"),
     ]
     entities.extend(TinCanStatusSensor(status, desc) for desc in STATUS_SENSORS)

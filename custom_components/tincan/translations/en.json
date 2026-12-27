@@ -44,7 +44,7 @@
           "status_scan_interval": "Status poll interval (seconds)"
         },
         "data_description": {
-          "cdr_scan_interval": "How often to check for new calls (default 15, minimum 5).",
+          "cdr_scan_interval": "How often to check for new calls (default 15, minimum 2).",
           "status_scan_interval": "How often to refresh device status, quiet mode, availability and contacts (default 120, minimum 30)."
         },
         "description": "Adjust how often Home Assistant polls Tin Can's cloud API. Lower call-history intervals (down to 2 seconds) catch incoming calls faster while the phone is ringing, though mileage may vary depending on server delay and aggressive polling increases API load."
@@ -86,6 +86,24 @@
       },
       "firmware_version": {
         "name": "Firmware version"
+      },
+      "last_incoming_caller": {
+        "name": "Last incoming caller"
+      },
+      "last_incoming_call_status": {
+        "name": "Last incoming call status"
+      },
+      "last_incoming_call_time": {
+        "name": "Last incoming call time"
+      },
+      "last_outgoing_caller": {
+        "name": "Last outgoing call"
+      },
+      "last_outgoing_call_status": {
+        "name": "Last outgoing call status"
+      },
+      "last_outgoing_call_time": {
+        "name": "Last outgoing call time"
       }
     },
     "binary_sensor": {
