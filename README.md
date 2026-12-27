@@ -12,12 +12,13 @@ A custom integration for the [Tin Can](https://tincan.kids) kids' phone. It poll
 
 ## Known Limitations
 
-- **No live ringing detection (post-call only):** Tin Can's cloud API only writes call records (`/cdrs`) **after** a call finishes — there is no WebSocket, push notification channel, or active/ringing call endpoint. The physical Tin Can device only exposes encrypted SIP over TLS (TCP port `5061`) on the local network and does not respond to SIP `SUBSCRIBE` (`Event: dialog`) or change `OPTIONS` status while ringing.
-  - Because of this, this integration **cannot** announce a caller or flash lights *while the phone is actively ringing*.
-  - Instead, `tincan_call` fires shortly after a call ends (typically within one poll interval — 15 seconds by default), covering **missed calls, voicemails, and completed calls**. If you need instant triggers *during* the ring (for example, flashing lights), pair this integration with a local hardware sensor (such as a Zigbee vibration sensor under the phone or an ESPHome sound sensor).
+- **Near-real-time call detection (mileage may vary):** Tin Can's cloud API has no WebSocket, push notification channel, or dedicated "currently ringing" endpoint, and the physical Tin Can device only exposes encrypted SIP over TLS (TCP port `5061`) on the local network without exposing call state.
+  - In live testing, Tin Can typically creates the `/cdrs` record within **2–3 seconds** of an incoming call starting (initially marked `missed` until answered), so caller announcements and light-flashing *while the phone is ringing* can work — **mileage may vary** depending on Tin Can server latency and your poll interval.
+  - At the default 15-second call-history poll, a new call appears roughly 3–17 seconds after ringing starts. You can lower **Call history poll interval** in **Configure** (down to **2 seconds**) for faster detection, though polling more aggressively increases API request volume and could risk throttling if Tin Can introduces rate limits in the future.
+  - For guaranteed millisecond-instant triggers *during* a ring (for example, flashing lights without cloud delay), consider pairing this integration with a local hardware sensor (such as a Zigbee vibration sensor under the phone or an ESPHome sound sensor).
 - **No audio, ringtone, or voicemail playback controls:** The Tin Can cloud API does not expose volume, ringtone selection, remote ringing, or voicemail audio files.
 - **Telemetry lag:** Device online, Wi-Fi signal (`wifi_rssi`), and SIP status timestamps on Tin Can's backend lag behind real time (often 30–70 minutes).
-- **Cloud polling & unofficial API:** At default settings, the integration makes ~6.5 requests/minute (1 call-history poll every 15s + 5 status requests every 2 minutes). Both intervals are configurable in **Configure**. Because this uses an undocumented API, future Tin Can app or server updates could break it.
+- **Cloud polling & unofficial API:** At default settings, the integration makes ~6.5 requests/minute (1 call-history poll every 15s + 5 status requests every 2 minutes). Both intervals are adjustable in **Configure**. Because this relies on an undocumented API, future Tin Can app or backend changes could break it.
 
 ## Installation
 
@@ -40,7 +41,7 @@ Go to **Settings → Devices & services → Add integration → Tin Can** and si
 
 | Option | Default | Minimum |
 | --- | --- | --- |
-| Call history poll interval | 15 s | 5 s |
+| Call history poll interval | 15 s | 2 s |
 | Status poll interval | 120 s | 30 s |
 
 ## Entities
@@ -137,3 +138,22 @@ Announce only missed calls by adding this condition:
 - Device telemetry (online, Wi-Fi, SIP, firmware) is reported by the cloud with a delay, sometimes tens of minutes, so it is not real time.
 - Quiet mode writes use the same request the app sends: `PATCH /subscription/{id}` with `dnd_enabled` and `dnd_until`. Turning quiet mode on without an end time sends `dnd_until: null`; the app itself always sends an end time, so check the result the first time you use the switch.
 - Contact approval uses `POST /subscription/{id}/contact/{contact_id}/approve` (and `/deny`) with an empty JSON body, as the app does.
+
+## Automation: flash lights on incoming call
+
+```yaml
+alias: Tin Can - flash lights on incoming call
+mode: single
+triggers:
+  - trigger: event
+    event_type: tincan_call
+conditions:
+  - condition: template
+    value_template: "{{ trigger.event.data.direction == 'incoming' }}"
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.living_room
+    data:
+      flash: short
+```

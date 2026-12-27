@@ -46,18 +46,31 @@
         "data_description": {
           "cdr_scan_interval": "How often to check for new calls (default 15, minimum 5).",
           "status_scan_interval": "How often to refresh device status, quiet mode, availability and contacts (default 120, minimum 30)."
-        }
+        },
+        "description": "Adjust how often Home Assistant polls Tin Can's cloud API. Lower call-history intervals (down to 2 seconds) catch incoming calls faster while the phone is ringing, though mileage may vary depending on server delay and aggressive polling increases API load."
       }
     }
   },
   "entity": {
     "sensor": {
-      "last_caller": { "name": "Last caller" },
-      "last_call_status": { "name": "Last call status" },
-      "last_call_time": { "name": "Last call time" },
-      "missed_calls_today": { "name": "Missed calls today" },
-      "pending_contact_requests": { "name": "Pending contact requests" },
-      "quiet_mode_until": { "name": "Quiet mode until" },
+      "last_caller": {
+        "name": "Last caller"
+      },
+      "last_call_status": {
+        "name": "Last call status"
+      },
+      "last_call_time": {
+        "name": "Last call time"
+      },
+      "missed_calls_today": {
+        "name": "Missed calls today"
+      },
+      "pending_contact_requests": {
+        "name": "Pending contact requests"
+      },
+      "quiet_mode_until": {
+        "name": "Quiet mode until"
+      },
       "availability": {
         "name": "Availability",
         "state": {
@@ -65,23 +78,45 @@
           "unavailable": "Unavailable"
         }
       },
-      "sip_status": { "name": "SIP status" },
-      "wifi_signal": { "name": "Wi-Fi signal" },
-      "firmware_version": { "name": "Firmware version" }
+      "sip_status": {
+        "name": "SIP status"
+      },
+      "wifi_signal": {
+        "name": "Wi-Fi signal"
+      },
+      "firmware_version": {
+        "name": "Firmware version"
+      }
     },
     "binary_sensor": {
-      "device_online": { "name": "Device online" },
-      "quiet_mode_active": { "name": "Quiet mode active" },
-      "call_hours_active": { "name": "Call hours active" }
+      "device_online": {
+        "name": "Device online"
+      },
+      "quiet_mode_active": {
+        "name": "Quiet mode active"
+      },
+      "call_hours_active": {
+        "name": "Call hours active"
+      }
     },
     "switch": {
-      "quiet_mode": { "name": "Quiet mode" }
+      "quiet_mode": {
+        "name": "Quiet mode"
+      }
     },
     "button": {
-      "quiet_mode_30_min": { "name": "Quiet mode 30 min" },
-      "quiet_mode_1_hour": { "name": "Quiet mode 1 hour" },
-      "quiet_mode_until_tomorrow": { "name": "Quiet mode until tomorrow" },
-      "refresh_now": { "name": "Refresh now" }
+      "quiet_mode_30_min": {
+        "name": "Quiet mode 30 min"
+      },
+      "quiet_mode_1_hour": {
+        "name": "Quiet mode 1 hour"
+      },
+      "quiet_mode_until_tomorrow": {
+        "name": "Quiet mode until tomorrow"
+      },
+      "refresh_now": {
+        "name": "Refresh now"
+      }
     }
   },
   "services": {
