@@ -1,14 +1,23 @@
+<p align="center">
+  <img src="images/logo.png" alt="Tin Can for Home Assistant" width="160" />
+</p>
+
 # Tin Can for Home Assistant
 
-A custom integration for the [Tin Can](https://tincan.kids) kids' phone. It polls the Tin Can cloud (the same API the Tin Can Android app uses) and exposes call history, device status, quiet mode and contact requests in Home Assistant.
+A custom integration for the [Tin Can](https://tincan.kids) kids' phone. It polls the Tin Can cloud (the same API the Tin Can Android app uses) and exposes call history, device status, quiet mode, and contact requests in Home Assistant.
 
 **Author:** Jerrit Pruyn ([@jerrit](https://github.com/jerrit))
 
 > Unofficial. Not affiliated with or endorsed by Tin Can / Far Homes Inc. It relies on an undocumented API, which can change without notice.
 
-## What it can and cannot announce
+## Known Limitations
 
-The Tin Can cloud only lists **finished** calls in its call history. There is no ringing or in-progress state, so this integration cannot announce a call *while the phone is ringing*. It fires a `tincan_call` event shortly after a call ends (within one poll interval, 15 seconds by default), which is enough to announce missed calls, voicemails and completed calls.
+- **No live ringing detection (post-call only):** Tin Can's cloud API only writes call records (`/cdrs`) **after** a call finishes — there is no WebSocket, push notification channel, or active/ringing call endpoint. The physical Tin Can device only exposes encrypted SIP over TLS (TCP port `5061`) on the local network and does not respond to SIP `SUBSCRIBE` (`Event: dialog`) or change `OPTIONS` status while ringing.
+  - Because of this, this integration **cannot** announce a caller or flash lights *while the phone is actively ringing*.
+  - Instead, `tincan_call` fires shortly after a call ends (typically within one poll interval — 15 seconds by default), covering **missed calls, voicemails, and completed calls**. If you need instant triggers *during* the ring (for example, flashing lights), pair this integration with a local hardware sensor (such as a Zigbee vibration sensor under the phone or an ESPHome sound sensor).
+- **No audio, ringtone, or voicemail playback controls:** The Tin Can cloud API does not expose volume, ringtone selection, remote ringing, or voicemail audio files.
+- **Telemetry lag:** Device online, Wi-Fi signal (`wifi_rssi`), and SIP status timestamps on Tin Can's backend lag behind real time (often 30–70 minutes).
+- **Cloud polling & unofficial API:** At default settings, the integration makes ~6.5 requests/minute (1 call-history poll every 15s + 5 status requests every 2 minutes). Both intervals are configurable in **Configure**. Because this uses an undocumented API, future Tin Can app or server updates could break it.
 
 ## Installation
 
