@@ -1,6 +1,9 @@
 {
   "domain": "tincan",
   "name": "Tin Can",
+  "categories": [
+    "messaging_notifications.email_sms_calls"
+  ],
   "codeowners": [
     "@jerrit"
   ],
