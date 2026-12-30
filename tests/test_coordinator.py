@@ -23,6 +23,7 @@ from custom_components.tincan.coordinator import (
     TinCanCdrCoordinator,
     TinCanStatusData,
     call_direction,
+    merge_call_legs,
     normalize_call,
 )
 from custom_components.tincan.entity import (
@@ -353,3 +354,54 @@ async def test_separate_incoming_and_outgoing_events_and_properties(hass):
     assert out_events[0]["display_caller"] == "Nina"
     assert coord.data.last_incoming_call["call_id"] == "in1"
     assert coord.data.last_outgoing_call["call_id"] == "out1"
+
+
+def test_merge_call_legs_prefers_answered_leg():
+    answered = normalize_call(
+        rec("x", "2026-12-30T14:00:50.282Z", duration=71, from_name="Dad"), "sub-1"
+    )
+    phantom = normalize_call(
+        rec(
+            "x",
+            "2026-12-30T14:02:08.473Z",
+            status="missed",
+            call_type="missed",
+            duration=71,
+            from_name="Dad",
+        ),
+        "sub-1",
+    )
+    other = normalize_call(rec("y", "2026-12-30T13:00:00.000Z"), "sub-1")
+    merged = merge_call_legs([phantom, answered, other])
+    assert len(merged) == 2
+    call = next(c for c in merged if c["call_id"] == "x")
+    assert call["status"] == "completed"
+    assert call["missed"] is False
+    assert call["start_time"] == answered["start_time"]
+
+
+async def test_duplicate_call_id_legs_do_not_flap(hass):
+    """API returning answered + missed legs for one call_id must not re-fire."""
+    legs = [
+        rec(
+            "x",
+            "2026-12-30T14:02:08.473Z",
+            status="missed",
+            call_type="missed",
+            from_name="Dad",
+        ),
+        rec("x", "2026-12-30T14:00:50.282Z", duration=71, from_name="Dad"),
+    ]
+    entry = _entry()
+    entry.add_to_hass(hass)
+    client = FakeClient([[], legs, legs, legs])
+    coord = TinCanCdrCoordinator(hass, entry, client, timedelta(seconds=15))
+    events = []
+    hass.bus.async_listen(EVENT_TINCAN_CALL, callback(lambda e: events.append(dict(e.data))))
+    for _ in range(4):
+        await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert len(events) == 1
+    assert events[0]["status"] == "completed"
+    assert events[0]["missed"] is False
+    assert coord.data.last_incoming_call["status"] == "completed"

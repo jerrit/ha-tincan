@@ -108,6 +108,34 @@ def _sort_key(call: dict[str, Any]) -> datetime:
     return parse_api_datetime(call.get("start_time")) or dt_util.utc_from_timestamp(0)
 
 
+# When the API returns several legs for one call_id (seen: an answered
+# "incoming/completed" leg plus a phantom "missed/missed" leg a minute later),
+# the highest-ranked status wins so an answered call is never reported missed.
+_STATUS_RANK = {"completed": 3, STATUS_VOICEMAIL: 2, STATUS_MISSED: 1}
+
+
+def merge_call_legs(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse records sharing a call_id into one call."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for call in calls:
+        groups.setdefault(call["call_id"], []).append(call)
+    merged: list[dict[str, Any]] = []
+    for legs in groups.values():
+        if len(legs) == 1:
+            merged.append(legs[0])
+            continue
+        best = max(
+            legs,
+            key=lambda c: (
+                _STATUS_RANK.get((c.get("status") or "").lower(), 0),
+                c.get("duration") or 0,
+            ),
+        )
+        earliest = min(legs, key=_sort_key)
+        merged.append({**best, "start_time": earliest.get("start_time")})
+    return merged
+
+
 @dataclass
 class TinCanCallData:
     """Processed call history."""
@@ -176,7 +204,7 @@ class TinCanCdrCoordinator(DataUpdateCoordinator[TinCanCallData]):
 
         records = [r for r in data.get("records") or [] if isinstance(r, dict)]
         calls = [normalize_call(r, self.subscription_id) for r in records]
-        calls = [c for c in calls if c["call_id"]]
+        calls = merge_call_legs([c for c in calls if c["call_id"]])
         calls.sort(key=_sort_key, reverse=True)
 
         if not self._seeded:
